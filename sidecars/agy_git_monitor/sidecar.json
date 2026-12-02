@@ -1,0 +1,9 @@
+{
+  "command": "node",
+  "args": [
+    "server.mjs"
+  ],
+  "description": "Display and switch the active Git branch directly in the Antigravity composer footer",
+  "display_name": "agy-git-monitor",
+  "restart_policy": "always"
+}
