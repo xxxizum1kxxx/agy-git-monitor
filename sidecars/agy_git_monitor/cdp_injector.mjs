@@ -81,6 +81,9 @@ export function startCdpInjector({
   resolvePane,
   gitController,
   repoWatcher,
+  currentVersion = '',
+  checkVersion,
+  updatePlugin,
   portFile = defaultPortFile(),
   env = process.env,
   now = Date.now,
@@ -88,11 +91,13 @@ export function startCdpInjector({
 } = {}) {
   const owner = Date.now();
   const sessionToken = randomBytes(16).toString('hex');
-  const bundle = buildRuntimeBundle(owner, sessionToken);
+  const bundle = buildRuntimeBundle(owner, sessionToken, currentVersion);
   const composerOrigin = createComposerOriginResolver(productRoots, env, now);
 
   const sockets = new Map(); // targetId -> entry
   const repoStateCache = new Map(); // repoRoot -> { state, json, at }
+  let latestVersionInfo = { status: 'idle', currentVersion };
+  let latestVersionJson = JSON.stringify(latestVersionInfo);
   let cachedPages = [];
   let lastListAt = 0;
   let lastErr = '';
@@ -179,9 +184,38 @@ export function startCdpInjector({
     return false;
   };
 
+  const pushVersionToEntry = async entry => {
+    const context = entry.contextUniqueId;
+    if (!context || entry.closed || stopped) return false;
+    if (entry.lastVersionJson === latestVersionJson) return true;
+    const applied = await evaluate(
+      entry,
+      context,
+      `globalThis.__agyGitMonitor?.applyVersion(${latestVersionJson},${owner})??false`,
+    );
+    if (applied === 'superseded') {
+      await supersede();
+      return false;
+    }
+    if (applied) {
+      entry.lastVersionJson = latestVersionJson;
+      return true;
+    }
+    return false;
+  };
+
+  const broadcastVersion = info => {
+    if (!info || typeof info !== 'object') return;
+    latestVersionInfo = info;
+    latestVersionJson = JSON.stringify(info);
+    for (const entry of sockets.values()) {
+      void pushVersionToEntry(entry);
+    }
+  };
+
   const handlePageAction = async (entry, payload) => {
-    const { reqId, action, paneKey, branch } = payload || {};
-    if (!reqId || !paneKey) return;
+    const { reqId, action, paneKey, branch, mode, version } = payload || {};
+    if (!reqId) return;
     const context = entry.contextUniqueId;
     const reply = async result => {
       if (stopped || entry.closed || context !== entry.contextUniqueId) return;
@@ -193,6 +227,34 @@ export function startCdpInjector({
     };
 
     try {
+      if (action === 'checkUpdate') {
+        if (typeof checkVersion !== 'function') {
+          await reply({ status: 'error', currentVersion, reason: 'unavailable' });
+          return;
+        }
+        const info = await checkVersion(mode === 'auto' ? 'auto' : 'manual');
+        if (info?.status === 'update' || info?.status === 'current') broadcastVersion(info);
+        await reply(info);
+        return;
+      }
+      if (action === 'applyUpdate') {
+        if (typeof updatePlugin !== 'function') {
+          await reply({ status: 'error', reason: 'unavailable' });
+          return;
+        }
+        const res = await updatePlugin(version);
+        if (res?.status === 'updated') {
+          broadcastVersion({
+            status: 'updated',
+            currentVersion,
+            latestVersion: res.version || version || '',
+          });
+        }
+        await reply(res);
+        return;
+      }
+
+      if (!paneKey) return;
       const paneInfo = entry.paneRepos.get(paneKey);
       if (!paneInfo?.repo?.repoRoot) {
         await reply({ ok: false, error: 'No Git repository associated with this pane.' });
@@ -257,6 +319,7 @@ export function startCdpInjector({
       contextUniqueId: null,
       lastPanePayloads: new Map(),
       paneRepos: new Map(),
+      lastVersionJson: '',
       closed: false,
     };
 
@@ -294,6 +357,7 @@ export function startCdpInjector({
             }
             entry.lastPanePayloads.clear();
             entry.paneRepos.clear();
+            entry.lastVersionJson = '';
           }
         } else if (
           message.method === 'Runtime.executionContextsCleared' ||
@@ -392,9 +456,23 @@ export function startCdpInjector({
     }
   };
 
+  const autoCheckTimer =
+    typeof checkVersion === 'function'
+      ? setTimeout(() => {
+          if (stopped) return;
+          void checkVersion('auto').then(info => {
+            if (!stopped && (info?.status === 'update' || info?.status === 'current')) {
+              broadcastVersion(info);
+            }
+          });
+        }, 5000)
+      : null;
+  autoCheckTimer?.unref?.();
+
   const stop = async () => {
     if (stopped) return;
     stopped = true;
+    if (autoCheckTimer) clearTimeout(autoCheckTimer);
     clearInterval(timer);
     repoWatcher?.stop?.();
     await Promise.all(
@@ -439,10 +517,13 @@ export function startCdpInjector({
             if (!installed || stopped) continue;
             entry.lastPanePayloads.clear();
             entry.paneRepos.clear();
+            entry.lastVersionJson = '';
+            entry.lastVersionJson = '';
             state = await run(`globalThis.__agyGitMonitor?.readState(${owner})??null`);
           }
           if (state === 'superseded') return await supersede();
           if (state?.owner !== owner || !Array.isArray(state.panes)) continue;
+          await pushVersionToEntry(entry);
 
           const activePaneKeys = new Set(state.panes.map(p => p.key));
           for (const key of entry.lastPanePayloads.keys()) {

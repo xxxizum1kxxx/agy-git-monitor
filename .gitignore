@@ -1,0 +1,4 @@
+.DS_Store
+*.log
+.update-in-progress
+node_modules/

@@ -6,6 +6,8 @@ import { startCdpInjector } from './cdp_injector.mjs';
 import { createGitController, createRepoWatcher } from './git_service.mjs';
 import { startLsWatchdog } from './ls_watchdog.mjs';
 import { startSelfReloadWatcher } from './reload.mjs';
+import { CURRENT_VERSION, createVersionChecker } from './version_check.mjs';
+import { createPluginUpdater } from './version_update.mjs';
 import { createWorkspaceResolver } from './workspace_resolver.mjs';
 
 export function resolveProductRoots(dataDir = process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR) {
@@ -48,6 +50,10 @@ const isMain = (() => {
 if (isMain) {
   installEpipeGuard();
 
+  const sidecarDirectory = dirname(fileURLToPath(import.meta.url));
+  const checkVersion = createVersionChecker({ currentVersion: CURRENT_VERSION });
+  const updatePlugin = createPluginUpdater({ sidecarDirectory, checkVersion });
+
   const gitController = createGitController();
   const workspaceResolver = createWorkspaceResolver({
     resolveRepo: gitController.resolveGitRepo,
@@ -63,6 +69,9 @@ if (isMain) {
     resolvePane: workspaceResolver.resolvePane,
     gitController,
     repoWatcher,
+    currentVersion: CURRENT_VERSION,
+    checkVersion,
+    updatePlugin,
   });
 
   let stopping = false;

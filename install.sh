@@ -20,6 +20,9 @@ cp "${SCRIPT_DIR}/logo.svg" "${TARGET_DIR}/logo.svg"
 if [ -f "${SCRIPT_DIR}/README.md" ]; then
   cp "${SCRIPT_DIR}/README.md" "${TARGET_DIR}/README.md"
 fi
+if [ -f "${SCRIPT_DIR}/LICENSE" ]; then
+  cp "${SCRIPT_DIR}/LICENSE" "${TARGET_DIR}/LICENSE"
+fi
 
 # Sync sidecar runtime files and remove stale files from older versions.
 for existing in "${TARGET_SIDECAR_DIR}"/*.mjs "${TARGET_SIDECAR_DIR}"/*.json; do

@@ -2,6 +2,8 @@
 
 A lightweight, zero-dependency Antigravity plugin that displays and switches the active Git branch directly in the Antigravity composer footer with native visual consistency.
 
+Repository: https://github.com/xxxizum1kxxx/agy-git-monitor
+
 ## Features
 
 - **Native Composer Pill**: Mounts on the right side of `.agy-composer-footer` (immediately to the left of the Permissions and Send buttons), reusing Antigravity's native typography, pill geometry, and CSS theme variables (automatic light/dark mode).
@@ -10,13 +12,18 @@ A lightweight, zero-dependency Antigravity plugin that displays and switches the
 - **Dirty Indicator**: Shows a subtle amber dot when the working tree has uncommitted changes, with a count in the hover tooltip.
 - **Native Branch Switcher Popover**:
   - Top-layer HTML Popover opening cleanly above the input bar.
-  - Instant search/filter for local branches (`↑`/`↓`/`Enter`/`Esc` keyboard navigation).
+  - Combined header row showing the active branch alongside an instant search box (switchable local branches listed below, keyboard `↑`/`↓`/`Enter`/`Esc` navigation).
   - Zero-latency branch switching over CDP `Runtime.addBinding`, with inline error reporting on uncommitted-change conflicts.
+- **Built-in Version Indicator & GitHub Self-Update**:
+  - Compact bottom version bar inside the popover (`v0.1.0`) with one-click update checks and in-place self-update from official GitHub Releases (strict HTTPS host allowlist, pure-JS ustar archive validation, atomic staging with automatic rollback, and seamless self-reload).
 - **Headless Sidecar**: Runs quietly in the background without adding extra sidebar panels. Automatically hides on non-Git workspaces.
 
 ## Install / Update / Uninstall
 
 ```sh
+git clone https://github.com/xxxizum1kxxx/agy-git-monitor.git
+cd agy-git-monitor
+
 # Install or update (triggers automatic self-reload if already running)
 sh install.sh
 
@@ -24,7 +31,7 @@ sh install.sh
 sh uninstall.sh
 ```
 
-After first install, enable **agy-git-monitor** on the Antigravity **Customizations** page.
+After first install, enable **agy-git-monitor** on the Antigravity **Customizations** page. Once installed, future releases can be updated directly from the version bar at the bottom of the branch popover.
 
 ## Tests
 
@@ -33,3 +40,7 @@ Requires Node.js 22+ and Git:
 ```sh
 node --test test/*.test.mjs
 ```
+
+## License
+
+[MIT](LICENSE)

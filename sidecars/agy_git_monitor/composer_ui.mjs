@@ -11,8 +11,8 @@ export function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-export function filterBranches(branches, query) {
-  const list = Array.isArray(branches) ? branches : [];
+export function filterBranches(branches, query, { excludeCurrent = false } = {}) {
+  const list = (Array.isArray(branches) ? branches : []).filter(item => !(excludeCurrent && item?.current));
   const q = String(query || '').trim().toLowerCase();
   if (!q) return list;
   const starts = [];
@@ -169,9 +169,9 @@ export const COMPOSER_UI_CSS = `
     inset: auto;
     margin: 0;
     padding: 4px;
-    min-width: 224px;
-    width: 256px;
-    max-width: min(312px, calc(100vw - 16px));
+    min-width: 244px;
+    width: 272px;
+    max-width: min(328px, calc(100vw - 16px));
     border-radius: 12px;
     border: 1px solid color-mix(in srgb, var(--foreground, #fff) 11%, transparent);
     background: var(--card, rgb(19, 19, 23));
@@ -188,21 +188,71 @@ export const COMPOSER_UI_CSS = `
     will-change: transform, opacity;
     animation: var(--agm-pop-anim);
   }
-  .agm-search-wrap {
+  .agm-header {
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 28px;
-    margin: 0 0 4px;
+    padding: 1px 2px 5px;
+    margin-bottom: 3px;
+    border-bottom: 1px solid color-mix(in srgb, var(--foreground, #fff) 8%, transparent);
+  }
+  .agm-current {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 52%;
+    flex: 0 1 auto;
+    height: 26px;
+    padding: 0 6px 0 5px;
+    border-radius: 7px;
+    color: var(--foreground, CanvasText);
+    font-weight: 450;
+    transition: max-width 0.14s ease, opacity 0.14s ease;
+  }
+  .agm-header[data-searching="true"] .agm-current {
+    max-width: 40%;
+    opacity: 0.78;
+  }
+  .agm-current-check {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+    display: block;
+    opacity: 0.88;
+  }
+  .agm-current-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .agm-current-name[data-detached="true"] {
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground, #8e8e93);
+  }
+  .agm-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1 1 92px;
+    min-width: 76px;
+    height: 26px;
     padding: 0 7px;
     border-radius: 7px;
+    background: transparent;
+    border: 1px solid color-mix(in srgb, var(--foreground, #fff) 9%, transparent);
+    cursor: text;
+    transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+  }
+  .agm-search-wrap:hover {
     background: color-mix(in srgb, var(--foreground, #fff) 5%, transparent);
-    border: 1px solid transparent;
-    transition: border-color 0.12s ease, background 0.12s ease;
+    border-color: color-mix(in srgb, var(--foreground, #fff) 16%, transparent);
   }
   .agm-search-wrap:focus-within {
-    border-color: color-mix(in srgb, var(--foreground, #fff) 18%, transparent);
-    background: color-mix(in srgb, var(--foreground, #fff) 7%, transparent);
+    background: color-mix(in srgb, var(--foreground, #fff) 8%, transparent);
+    border-color: color-mix(in srgb, var(--foreground, #fff) 30%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--foreground, #fff) 7%, transparent);
   }
   .agm-search-ico {
     width: 12px;
@@ -210,6 +260,10 @@ export const COMPOSER_UI_CSS = `
     flex-shrink: 0;
     color: var(--muted-foreground, #8e8e93);
     display: block;
+    transition: color 0.14s ease;
+  }
+  .agm-search-wrap:focus-within .agm-search-ico {
+    color: var(--foreground, CanvasText);
   }
   .agm-search {
     flex: 1;
@@ -224,14 +278,14 @@ export const COMPOSER_UI_CSS = `
   }
   .agm-search::placeholder {
     color: var(--muted-foreground, #8e8e93);
-    opacity: 0.85;
+    opacity: 0.8;
   }
   .agm-clear {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 16px;
-    height: 16px;
+    width: 15px;
+    height: 15px;
     padding: 0;
     border: 0;
     border-radius: 999px;
@@ -247,18 +301,6 @@ export const COMPOSER_UI_CSS = `
     color: var(--foreground, CanvasText);
   }
   .agm-clear[hidden] {
-    display: none;
-  }
-  .agm-detached-banner {
-    padding: 4px 8px 5px;
-    margin-bottom: 2px;
-    border-bottom: 1px solid color-mix(in srgb, var(--foreground, #fff) 8%, transparent);
-    color: var(--muted-foreground, #8e8e93);
-    font-size: 11px;
-    line-height: 15px;
-    font-variant-numeric: tabular-nums;
-  }
-  .agm-detached-banner[hidden] {
     display: none;
   }
   .agm-list {
@@ -372,6 +414,94 @@ export const COMPOSER_UI_CSS = `
   }
   .agm-status:empty {
     display: none;
+  }
+  .agm-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 4px;
+    padding: 5px 6px 2px;
+    border-top: 1px solid color-mix(in srgb, var(--foreground, #fff) 8%, transparent);
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--muted-foreground, #8e8e93);
+    font-variant-numeric: tabular-nums;
+  }
+  .agm-ver-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .agm-ver-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: light-dark(#2563eb, #60a5fa);
+  }
+  .agm-ver-dot[hidden] {
+    display: none;
+  }
+  .agm-ver-text[data-has-update="true"] {
+    color: var(--foreground, CanvasText);
+  }
+  .agm-ver-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .agm-ver-note {
+    font-size: 11px;
+    color: var(--muted-foreground, #8e8e93);
+    white-space: nowrap;
+  }
+  .agm-ver-note[data-tone="error"] {
+    color: light-dark(#dc2626, #e06c75);
+  }
+  .agm-ver-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted-foreground, #8e8e93);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    outline: none;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .agm-ver-btn:hover:not(:disabled),
+  .agm-ver-btn:focus-visible:not(:disabled) {
+    background: var(--secondary, rgba(128, 128, 128, 0.14));
+    color: var(--foreground, CanvasText);
+  }
+  .agm-ver-btn[data-primary="true"] {
+    background: color-mix(in srgb, var(--foreground, #fff) 10%, transparent);
+    color: var(--foreground, CanvasText);
+    font-weight: 450;
+  }
+  .agm-ver-btn[data-primary="true"]:hover:not(:disabled),
+  .agm-ver-btn[data-primary="true"]:focus-visible:not(:disabled) {
+    background: color-mix(in srgb, var(--foreground, #fff) 16%, transparent);
+  }
+  .agm-ver-btn:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+  .agm-spinner-sm {
+    width: 10px;
+    height: 10px;
+    border-width: 1.4px;
   }
 `;
 
@@ -493,7 +623,23 @@ function findRightMountTarget(footer, footerLeft) {
   return { parent: footer, before: null };
 }
 
-function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssText) {
+function formatUpdateReason(reason) {
+  switch (reason) {
+    case 'rateLimit': return 'Rate limited';
+    case 'noRelease': return 'No release';
+    case 'timeout': return 'Timed out';
+    case 'network':
+    case 'download': return 'Offline';
+    case 'notInstalled': return 'Dev mode';
+    case 'busy': return 'Busy';
+    case 'releaseChanged': return 'Refresh needed';
+    case 'permission':
+    case 'locked': return 'File locked';
+    default: return 'Failed';
+  }
+}
+
+function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssText, initialVersion) {
   const previous = globalThis.__agyGitMonitor;
   if (previous?.owner > owner) return 'superseded';
   previous?.dispose?.();
@@ -503,6 +649,16 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
   let nextReqId = 1;
   const panes = new Map(); // footer -> paneEntry
   const pendingActions = new Map(); // reqId -> { resolve, timer }
+  let versionState = {
+    status: 'idle',
+    currentVersion: initialVersion || '',
+    latestVersion: '',
+    releaseUrl: '',
+    reason: '',
+    manualCurrentUntil: 0,
+  };
+  let versionBusy = ''; // '' | 'checking' | 'updating'
+  let versionResetTimer = null;
 
   const BRANCH_SVG =
     '<svg class="agm-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -523,12 +679,12 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
     '<path d="m10.5 10.5 3 3"/>' +
     '</svg>';
 
-  const CHECK_SVG =
-    '<svg class="agm-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  const CURRENT_CHECK_SVG =
+    '<svg class="agm-current-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<path d="m3.5 8.5 3 3 6-7"/>' +
     '</svg>';
 
-  const sendAction = (action, payload = {}) => {
+  const sendAction = (action, payload = {}, timeoutMs = 18_000) => {
     const binding = globalThis[bindingName];
     if (typeof binding !== 'function') {
       return Promise.resolve({ ok: false, error: 'Sidecar bridge unavailable.' });
@@ -538,7 +694,7 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
       const timer = setTimeout(() => {
         pendingActions.delete(reqId);
         resolve({ ok: false, error: 'Request timed out.' });
-      }, 18_000);
+      }, timeoutMs);
       pendingActions.set(reqId, { resolve, timer });
       try {
         binding(JSON.stringify({ token: sessionToken, reqId, action, ...payload }));
@@ -548,6 +704,64 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
         resolve({ ok: false, error: 'Failed to contact sidecar.' });
       }
     });
+  };
+
+  const renderAllVersionFooters = () => {
+    for (const entry of panes.values()) entry.ui?.renderVersion?.();
+  };
+
+  const triggerVersionCheck = async () => {
+    if (versionBusy) return;
+    versionBusy = 'checking';
+    renderAllVersionFooters();
+    const res = await sendAction('checkUpdate', { mode: 'manual' }, 12_000);
+    if (disposed) return;
+    versionBusy = '';
+    if (res && typeof res === 'object' && res.status) {
+      versionState = {
+        ...versionState,
+        status: res.status,
+        currentVersion: res.currentVersion || versionState.currentVersion,
+        latestVersion: res.latestVersion || '',
+        releaseUrl: res.releaseUrl || '',
+        reason: res.reason || '',
+        manualCurrentUntil: res.status === 'current' ? Date.now() + 4500 : 0,
+      };
+      if (versionResetTimer) clearTimeout(versionResetTimer);
+      if (res.status === 'current') {
+        versionResetTimer = setTimeout(() => {
+          versionResetTimer = null;
+          if (!disposed) renderAllVersionFooters();
+        }, 4600);
+      }
+    } else {
+      versionState = { ...versionState, status: 'error', reason: 'network' };
+    }
+    renderAllVersionFooters();
+  };
+
+  const triggerSelfUpdate = async () => {
+    if (versionBusy || !versionState.latestVersion) return;
+    versionBusy = 'updating';
+    renderAllVersionFooters();
+    const res = await sendAction('applyUpdate', { version: versionState.latestVersion }, 40_000);
+    if (disposed) return;
+    versionBusy = '';
+    if (res?.status === 'updated') {
+      versionState = {
+        ...versionState,
+        status: 'updated',
+        latestVersion: res.version || versionState.latestVersion,
+        reason: '',
+      };
+    } else {
+      versionState = {
+        ...versionState,
+        status: 'error',
+        reason: res?.reason || 'install',
+      };
+    }
+    renderAllVersionFooters();
   };
 
   const createWidget = entry => {
@@ -566,14 +780,27 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
       `    ${CHEV_SVG}` +
       `  </button>` +
       `  <div class="agm-pop" data-el="pop" popover="manual" role="dialog" aria-label="Switch Git branch">` +
-      `    <div class="agm-search-wrap">` +
-      `      ${SEARCH_SVG}` +
-      `      <input type="text" class="agm-search" data-el="search" placeholder="Switch branch..." autocomplete="off" spellcheck="false" aria-label="Filter local branches"/>` +
-      `      <button type="button" class="agm-clear" data-el="clear" aria-label="Clear search" hidden>×</button>` +
+      `    <div class="agm-header" data-el="header">` +
+      `      <div class="agm-current" data-el="current">` +
+      `        <span data-el="currentIcon">${CURRENT_CHECK_SVG}</span>` +
+      `        <span class="agm-current-name" data-el="currentName"></span>` +
+      `        <span class="agm-dirty" data-el="currentDirty" hidden></span>` +
+      `      </div>` +
+      `      <div class="agm-search-wrap" data-el="searchWrap">` +
+      `        ${SEARCH_SVG}` +
+      `        <input type="text" class="agm-search" data-el="search" placeholder="Search..." autocomplete="off" spellcheck="false" aria-label="Filter local branches"/>` +
+      `        <button type="button" class="agm-clear" data-el="clear" aria-label="Clear search" hidden>×</button>` +
+      `      </div>` +
       `    </div>` +
-      `    <div class="agm-detached-banner" data-el="detachedBanner" hidden></div>` +
       `    <div class="agm-list" data-el="list" role="listbox"></div>` +
       `    <div class="agm-status" data-el="status" role="status" aria-live="polite"></div>` +
+      `    <div class="agm-footer" data-el="footer">` +
+      `      <span class="agm-ver-left">` +
+      `        <span class="agm-ver-dot" data-el="verDot" hidden></span>` +
+      `        <span class="agm-ver-text" data-el="verText"></span>` +
+      `      </span>` +
+      `      <span class="agm-ver-right" data-el="verRight"></span>` +
+      `    </div>` +
       `  </div>` +
       `</div>`;
 
@@ -582,11 +809,19 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
     const label = shadow.querySelector('[data-el="label"]');
     const dirty = shadow.querySelector('[data-el="dirty"]');
     const pop = shadow.querySelector('[data-el="pop"]');
+    const header = shadow.querySelector('[data-el="header"]');
+    const currentEl = shadow.querySelector('[data-el="current"]');
+    const currentIcon = shadow.querySelector('[data-el="currentIcon"]');
+    const currentName = shadow.querySelector('[data-el="currentName"]');
+    const currentDirty = shadow.querySelector('[data-el="currentDirty"]');
+    const searchWrap = shadow.querySelector('[data-el="searchWrap"]');
     const search = shadow.querySelector('[data-el="search"]');
     const clearBtn = shadow.querySelector('[data-el="clear"]');
-    const detachedBanner = shadow.querySelector('[data-el="detachedBanner"]');
     const listEl = shadow.querySelector('[data-el="list"]');
     const statusEl = shadow.querySelector('[data-el="status"]');
+    const verDot = shadow.querySelector('[data-el="verDot"]');
+    const verText = shadow.querySelector('[data-el="verText"]');
+    const verRight = shadow.querySelector('[data-el="verRight"]');
 
     const ui = {
       host,
@@ -598,7 +833,6 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
       pop,
       search,
       clearBtn,
-      detachedBanner,
       listEl,
       statusEl,
       open: false,
@@ -619,7 +853,7 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
         return;
       }
       const popRect = pop.getBoundingClientRect();
-      const popW = popRect.width || 256;
+      const popW = popRect.width || 272;
       const popH = popRect.height || 180;
       const gap = 6;
       const margin = 8;
@@ -641,41 +875,89 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
       else root.removeAttribute('data-compact');
     };
 
+    const renderVersion = () => {
+      const cur = versionState.currentVersion ? 'v' + versionState.currentVersion : 'v0.0.0';
+      const hasUpdate = versionState.status === 'update' && Boolean(versionState.latestVersion);
+      verDot.hidden = !hasUpdate;
+      verText.toggleAttribute('data-has-update', hasUpdate);
+      if (versionState.status === 'updated' && versionState.latestVersion) {
+        verText.textContent = 'v' + versionState.latestVersion;
+      } else if (hasUpdate) {
+        verText.textContent = `${cur} → v${versionState.latestVersion}`;
+      } else {
+        verText.textContent = cur;
+      }
+      verText.title = versionState.releaseUrl || `agy-git-monitor ${cur}`;
+
+      if (versionBusy === 'checking') {
+        verRight.innerHTML =
+          '<button type="button" class="agm-ver-btn" disabled><span class="agm-spinner agm-spinner-sm" aria-hidden="true"></span>Checking...</button>';
+      } else if (versionBusy === 'updating') {
+        verRight.innerHTML =
+          '<button type="button" class="agm-ver-btn" data-primary="true" disabled><span class="agm-spinner agm-spinner-sm" aria-hidden="true"></span>Updating...</button>';
+      } else if (versionState.status === 'updated') {
+        verRight.innerHTML = '<span class="agm-ver-note">Updated · Reloading...</span>';
+      } else if (hasUpdate) {
+        verRight.innerHTML =
+          '<button type="button" class="agm-ver-btn" data-ver-action="update" data-primary="true">Update</button>';
+      } else if (versionState.status === 'error') {
+        verRight.innerHTML =
+          `<span class="agm-ver-note" data-tone="error">${escapeHtml(formatUpdateReason(versionState.reason))}</span>` +
+          '<button type="button" class="agm-ver-btn" data-ver-action="check">Retry</button>';
+      } else if (versionState.status === 'current' && Date.now() < versionState.manualCurrentUntil) {
+        verRight.innerHTML = '<span class="agm-ver-note">Up to date</span>';
+      } else {
+        verRight.innerHTML =
+          '<button type="button" class="agm-ver-btn" data-ver-action="check">Check</button>';
+      }
+      if (ui.open) requestAnimationFrame(positionPopover);
+    };
+
+    const syncHeaderSearchState = () => {
+      const searching = shadow.activeElement === search || Boolean(ui.query);
+      header.toggleAttribute('data-searching', searching);
+    };
+
     const renderList = () => {
       const data = entry.data;
-      const branches = filterBranches(data?.branches || [], ui.query);
+      const excludeCurrent = !data?.detached;
+      const branches = filterBranches(data?.branches || [], ui.query, { excludeCurrent });
       ui.visibleBranches = branches;
       if (ui.activeIndex >= branches.length) ui.activeIndex = Math.max(0, branches.length - 1);
       if (ui.activeIndex < 0) ui.activeIndex = 0;
 
       if (data?.detached) {
-        detachedBanner.hidden = false;
-        detachedBanner.textContent = `Detached HEAD at @${data.shortSha || data.branch}`;
+        currentIcon.hidden = true;
+        currentName.dataset.detached = 'true';
+        currentName.innerHTML = `<span class="agm-detached-at">@</span>${escapeHtml(data.shortSha || data.branch)}`;
+        currentEl.title = `Detached HEAD at @${data.shortSha || data.branch}`;
       } else {
-        detachedBanner.hidden = true;
-        detachedBanner.textContent = '';
+        currentIcon.hidden = false;
+        currentName.removeAttribute('data-detached');
+        currentName.textContent = data?.branch || '';
+        currentEl.title = `Current branch: ${data?.branch || ''}`;
       }
+      currentDirty.hidden = !data?.dirty;
+      syncHeaderSearchState();
 
       if (!branches.length) {
-        listEl.innerHTML = `<div class="agm-empty">${ui.query ? 'No matching branches' : 'No local branches'}</div>`;
+        const emptyText = ui.query ? 'No matching branches' : 'No other local branches';
+        listEl.innerHTML = `<div class="agm-empty">${emptyText}</div>`;
       } else {
         const html = branches
           .map((item, idx) => {
             const isSwitching = ui.switchingBranch === item.name;
             const isDisabled = Boolean(ui.switchingBranch);
             const activeAttr = idx === ui.activeIndex ? ' data-active="true"' : '';
-            const currentAttr = item.current ? ' aria-current="true"' : '';
             const disabledAttr = isDisabled ? ' disabled' : '';
             const endHtml = isSwitching
               ? '<span class="agm-spinner" aria-hidden="true"></span>'
-              : item.current
-                ? CHECK_SVG
-                : item.relativeDate
-                  ? `<span class="agm-row-age">${escapeHtml(item.relativeDate)}</span>`
-                  : '';
+              : item.relativeDate
+                ? `<span class="agm-row-age">${escapeHtml(item.relativeDate)}</span>`
+                : '';
             return (
               `<button type="button" class="agm-row" role="option" data-branch="${escapeHtml(item.name)}" data-idx="${idx}"` +
-              ` title="${escapeHtml(item.name)}"${activeAttr}${currentAttr}${disabledAttr}>` +
+              ` title="${escapeHtml(item.name)}"${activeAttr}${disabledAttr}>` +
               `<span class="agm-row-main"><span class="agm-row-name">${escapeHtml(item.name)}</span></span>` +
               `<span class="agm-row-end">${endHtml}</span>` +
               `</button>`
@@ -687,6 +969,7 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
 
       statusEl.textContent = ui.errorText || '';
       clearBtn.hidden = !ui.query;
+      renderVersion();
       if (ui.open) requestAnimationFrame(positionPopover);
     };
 
@@ -723,6 +1006,7 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
       ui.errorText = '';
       ui.activeIndex = 0;
       search.value = '';
+      header.removeAttribute('data-searching');
       pill.setAttribute('aria-expanded', 'false');
       try {
         if (pop.matches(':popover-open')) pop.hidePopover();
@@ -747,10 +1031,7 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
         if (!pop.matches(':popover-open')) pop.showPopover();
       } catch {}
       positionPopover();
-      requestAnimationFrame(() => {
-        positionPopover();
-        search.focus({ preventScroll: true });
-      });
+      requestAnimationFrame(() => positionPopover());
       // Immediately refresh repo state so newly created branches / dirty state appear at once.
       sendAction('refresh', { paneKey: entry.key }).then(res => {
         if (disposed || !res?.ok || !res.state) return;
@@ -782,11 +1063,47 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
       }
     };
 
-    pill.addEventListener('click', event => {
-      event.stopPropagation();
+    for (const evtName of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
+      pill.addEventListener(evtName, event => event.stopPropagation());
+    }
+
+    pill.addEventListener('click', () => {
       if (ui.open) closePopover(false);
       else openPopover();
     });
+
+    // Prevent pointer/mouse/keyboard/input events inside the top-layer popover
+    // from bubbling out of the shadow host into Antigravity's agent-input-box
+    // (which otherwise steals focus back to the main composer editor).
+    for (const evtName of [
+      'pointerdown',
+      'mousedown',
+      'mouseup',
+      'click',
+      'dblclick',
+      'focusin',
+      'keydown',
+      'keypress',
+      'keyup',
+      'beforeinput',
+      'input',
+      'compositionstart',
+      'compositionupdate',
+      'compositionend',
+    ]) {
+      pop.addEventListener(evtName, event => event.stopPropagation());
+    }
+
+    searchWrap.addEventListener('mousedown', event => {
+      if (event.target === clearBtn) return;
+      if (event.target !== search) {
+        event.preventDefault();
+        search.focus({ preventScroll: true });
+      }
+    });
+
+    search.addEventListener('focus', syncHeaderSearchState);
+    search.addEventListener('blur', syncHeaderSearchState);
 
     search.addEventListener('input', () => {
       ui.query = search.value;
@@ -830,6 +1147,7 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
 
     const onKeyDown = event => {
       if (!ui.open) return;
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -854,6 +1172,23 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
           event.stopPropagation();
           void executeSwitch(picked.name);
         }
+        return;
+      }
+      if (
+        shadow.activeElement !== search &&
+        event.key.length === 1 &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        search.focus({ preventScroll: true });
+        search.value += event.key;
+        ui.query = search.value;
+        ui.activeIndex = 0;
+        ui.errorText = '';
+        renderList();
       }
     };
 
@@ -884,7 +1219,17 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
       ui.resizeObserver.observe(entry.footer);
     }
 
+    verRight.addEventListener('click', event => {
+      const btn = event.target.closest('[data-ver-action]');
+      if (!btn || btn.disabled) return;
+      event.stopPropagation();
+      const action = btn.getAttribute('data-ver-action');
+      if (action === 'check') void triggerVersionCheck();
+      else if (action === 'update') void triggerSelfUpdate();
+    });
+
     ui.renderPill = renderPill;
+    ui.renderVersion = renderVersion;
     ui.closePopover = closePopover;
     ui.mount = () => {
       if (ui.open && host.isConnected) return;
@@ -1015,6 +1360,22 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
       entry.ui.renderPill();
       return true;
     },
+    applyVersion(nextVersion, caller) {
+      if (caller < owner) return 'superseded';
+      if (caller !== owner || disposed) return false;
+      if (nextVersion && typeof nextVersion === 'object') {
+        versionState = {
+          ...versionState,
+          status: nextVersion.status || versionState.status,
+          currentVersion: nextVersion.currentVersion || versionState.currentVersion,
+          latestVersion: nextVersion.latestVersion || '',
+          releaseUrl: nextVersion.releaseUrl || '',
+          reason: nextVersion.reason || '',
+        };
+        renderAllVersionFooters();
+      }
+      return true;
+    },
     resolveAction(reqId, result, caller) {
       if (caller < owner) return 'superseded';
       if (caller !== owner || disposed) return false;
@@ -1029,6 +1390,7 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
       if (disposed) return;
       disposed = true;
       clearInterval(timer);
+      if (versionResetTimer) clearTimeout(versionResetTimer);
       for (const pending of pendingActions.values()) {
         clearTimeout(pending.timer);
         pending.resolve({ ok: false, error: 'Plugin reloaded.' });
@@ -1045,10 +1407,11 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
   return true;
 }
 
-export function buildRuntimeBundle(owner, sessionToken) {
+export function buildRuntimeBundle(owner, sessionToken, currentVersion = '') {
   const functions = [
     escapeHtml,
     filterBranches,
+    formatUpdateReason,
     findMainComposers,
     conversationIdOf,
     readFiberWorkspaceHints,
@@ -1064,6 +1427,6 @@ export function buildRuntimeBundle(owner, sessionToken) {
     `(()=>{const INSTANCE_TS=${Number(owner)};` +
     `if(globalThis.__agyGitMonitor?.owner>INSTANCE_TS)return 'superseded';` +
     `${source}\n` +
-    `return installGitMonitorRuntime(INSTANCE_TS,${JSON.stringify(hash)},${JSON.stringify(sessionToken)},${JSON.stringify(BINDING_NAME)},COMPOSER_UI_CSS);})()`;
+    `return installGitMonitorRuntime(INSTANCE_TS,${JSON.stringify(hash)},${JSON.stringify(sessionToken)},${JSON.stringify(BINDING_NAME)},COMPOSER_UI_CSS,${JSON.stringify(currentVersion)});})()`;
   return { code, hash };
 }
