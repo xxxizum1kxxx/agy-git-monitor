@@ -1,7 +1,7 @@
 {
   "name": "agy-git-monitor",
   "displayName": "agy-git-monitor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Display and switch the active Git branch directly in the Antigravity composer footer with native visual consistency.",
   "logo": "logo.svg",
   "author": "xxxizum1kxxx",

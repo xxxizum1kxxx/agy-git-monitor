@@ -422,9 +422,10 @@ export const COMPOSER_UI_CSS = `
     gap: 8px;
     margin-top: 4px;
     padding: 5px 6px 2px;
+    min-height: 28px;
     border-top: 1px solid color-mix(in srgb, var(--foreground, #fff) 8%, transparent);
     font-size: 11px;
-    line-height: 15px;
+    line-height: 20px;
     color: var(--muted-foreground, #8e8e93);
     font-variant-numeric: tabular-nums;
   }
@@ -433,6 +434,7 @@ export const COMPOSER_UI_CSS = `
     align-items: center;
     gap: 5px;
     min-width: 0;
+    height: 20px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -447,6 +449,12 @@ export const COMPOSER_UI_CSS = `
   .agm-ver-dot[hidden] {
     display: none;
   }
+  .agm-ver-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .agm-ver-text[data-has-update="true"] {
     color: var(--foreground, CanvasText);
   }
@@ -454,10 +462,15 @@ export const COMPOSER_UI_CSS = `
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    height: 20px;
     flex-shrink: 0;
   }
   .agm-ver-note {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
     font-size: 11px;
+    line-height: 20px;
     color: var(--muted-foreground, #8e8e93);
     white-space: nowrap;
   }
@@ -880,14 +893,16 @@ function installGitMonitorRuntime(owner, hash, sessionToken, bindingName, cssTex
       const hasUpdate = versionState.status === 'update' && Boolean(versionState.latestVersion);
       verDot.hidden = !hasUpdate;
       verText.toggleAttribute('data-has-update', hasUpdate);
+      let labelText;
       if (versionState.status === 'updated' && versionState.latestVersion) {
-        verText.textContent = 'v' + versionState.latestVersion;
+        labelText = `agy-git-monitor v${versionState.latestVersion}`;
       } else if (hasUpdate) {
-        verText.textContent = `${cur} → v${versionState.latestVersion}`;
+        labelText = `agy-git-monitor ${cur} → v${versionState.latestVersion}`;
       } else {
-        verText.textContent = cur;
+        labelText = `agy-git-monitor ${cur}`;
       }
-      verText.title = versionState.releaseUrl || `agy-git-monitor ${cur}`;
+      verText.textContent = labelText;
+      verText.title = versionState.releaseUrl ? `${labelText} (${versionState.releaseUrl})` : labelText;
 
       if (versionBusy === 'checking') {
         verRight.innerHTML =
