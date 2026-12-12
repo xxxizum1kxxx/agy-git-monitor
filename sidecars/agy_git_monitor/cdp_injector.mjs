@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BINDING_NAME, buildRuntimeBundle } from './composer_ui.mjs';
@@ -18,6 +18,46 @@ export function defaultPortFile() {
   return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'Antigravity', 'DevToolsActivePort');
 }
 
+const isValidPort = port => Number.isInteger(port) && port >= 1 && port <= 65535;
+
+// The host publishes its HTTP (language server, and composer on Desktop 2.40+)
+// and HTTPS (composer on earlier Desktop builds) ports together. Match the
+// current session, not the newest record on disk. Local desktop hosts write
+// daemon/hub_<httpPort>.json; SSH remote hubs write daemon/ls_<hash>.json with
+// the same httpPort/httpsPort fields.
+function readDaemonHub(root, httpPort) {
+  const daemonDir = join(root, 'daemon');
+  const parseValid = file => {
+    try {
+      const hub = JSON.parse(readFileSync(join(daemonDir, file), 'utf8'));
+      if (hub?.httpPort === httpPort && isValidPort(hub.httpPort)) {
+        return hub;
+      }
+    } catch {}
+    return null;
+  };
+  const direct = parseValid('hub_' + httpPort + '.json');
+  if (direct) return direct;
+  let files;
+  try {
+    files = readdirSync(daemonDir).filter(name => /^ls_[0-9a-f]+\.json$/i.test(name)).sort();
+  } catch {
+    return null;
+  }
+  for (const name of files) {
+    const hub = parseValid(name);
+    if (hub) return hub;
+  }
+  return null;
+}
+
+function toOriginSet(value) {
+  if (typeof value === 'string') return value ? new Set([value]) : null;
+  if (!value || typeof value[Symbol.iterator] !== 'function') return null;
+  const set = new Set([...value].filter(item => typeof item === 'string' && item));
+  return set.size ? set : null;
+}
+
 export function createComposerOriginResolver(productRoots = [], env = process.env, now = Date.now) {
   let session = null;
   return async function composerOrigin() {
@@ -28,27 +68,25 @@ export function createComposerOriginResolver(productRoots = [], env = process.en
       session = null;
       return null;
     }
+    const httpPort = +match[2];
     for (const root of productRoots) {
-      let hub;
-      try {
-        hub = JSON.parse(readFileSync(join(root, 'daemon', 'hub_' + match[2] + '.json'), 'utf8'));
-      } catch {
-        continue;
-      }
-      if (hub?.httpPort !== +match[2] || !Number.isInteger(hub.httpsPort) || hub.httpsPort < 1 || hub.httpsPort > 65535) {
-        continue;
-      }
-      const origin = new URL('https://127.0.0.1:' + hub.httpsPort).origin;
+      const hub = readDaemonHub(root, httpPort);
+      if (!hub) continue;
+      const origins = Object.freeze([
+        new URL('http://127.0.0.1:' + hub.httpPort).origin,
+        ...(isValidPort(hub.httpsPort) ? [new URL('https://127.0.0.1:' + hub.httpsPort).origin] : []),
+      ]);
+      const originKey = origins.join('|');
       if (
         !session ||
         session.address !== address ||
         session.token !== token ||
-        session.origin !== origin ||
+        session.originKey !== originKey ||
         session.pid !== hub.pid
       ) {
-        session = { address, token, origin, pid: hub.pid, verified: false, retryAt: 0, delay: 4000 };
+        session = { address, token, originKey, origins, pid: hub.pid, verified: false, retryAt: 0, delay: 4000 };
       }
-      if (session.verified) return origin;
+      if (session.verified) return session.origins;
       if (now() < session.retryAt) return null;
       try {
         const res = await loopbackFetch(
@@ -64,7 +102,7 @@ export function createComposerOriginResolver(productRoots = [], env = process.en
         await res.body?.cancel();
         if (res.ok) {
           session.verified = true;
-          return origin;
+          return session.origins;
         }
       } catch {}
       session.retryAt = now() + session.delay;
@@ -85,14 +123,15 @@ export function startCdpInjector({
   checkVersion,
   updatePlugin,
   portFile = defaultPortFile(),
+  composerOrigin: customComposerOrigin,
+  owner = Date.now(),
   env = process.env,
   now = Date.now,
   onSuperseded = () => process.exit(0),
 } = {}) {
-  const owner = Date.now();
   const sessionToken = randomBytes(16).toString('hex');
   const bundle = buildRuntimeBundle(owner, sessionToken, currentVersion);
-  const composerOrigin = createComposerOriginResolver(productRoots, env, now);
+  const composerOrigin = customComposerOrigin || createComposerOriginResolver(productRoots, env, now);
 
   const sockets = new Map(); // targetId -> entry
   const repoStateCache = new Map(); // repoRoot -> { state, json, at }
@@ -102,7 +141,7 @@ export function startCdpInjector({
   let lastListAt = 0;
   let lastErr = '';
   let stopped = false;
-  let busy = false;
+  let inflightTick = null;
 
   const logOnce = msg => {
     if (lastErr !== msg) {
@@ -314,6 +353,7 @@ export function startCdpInjector({
       pending: new Map(),
       nextId: 1,
       origin: new URL(target.url).origin,
+      debuggerUrl: target.webSocketDebuggerUrl,
       frameId: null,
       contextId: null,
       contextUniqueId: null,
@@ -419,16 +459,17 @@ export function startCdpInjector({
       });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const targets = await response.json();
-      const origin = await composerOrigin();
+      if (!Array.isArray(targets)) throw new Error('invalid CDP target list');
+      const allowed = toOriginSet(await composerOrigin());
       const wsOrigin = new URL('ws://127.0.0.1:' + Number(port)).origin;
       cachedPages = targets.filter(t => {
         if (
-          !origin ||
+          !allowed ||
           t?.type !== 'page' ||
           typeof t.id !== 'string' ||
           !t.id ||
           !URL.canParse(t.url) ||
-          new URL(t.url).origin !== origin ||
+          !allowed.has(new URL(t.url).origin) ||
           !URL.canParse(t.webSocketDebuggerUrl)
         ) {
           return false;
@@ -443,11 +484,18 @@ export function startCdpInjector({
           !ws.hash
         );
       });
-      lastListAt = now();
-      if (!origin) logOnce('composer origin not verified for this host session');
-      const ids = new Set(cachedPages.map(t => t.id));
+      if (allowed && cachedPages.length > 0) lastListAt = now();
+      if (!allowed) logOnce('composer origin not verified for this host session');
+      const targetsById = new Map(cachedPages.map(t => [t.id, t]));
       for (const [id, entry] of sockets) {
-        if (!ids.has(id) || entry.origin !== origin) retire(entry, id);
+        const target = targetsById.get(id);
+        if (
+          target?.webSocketDebuggerUrl !== entry.debuggerUrl ||
+          !allowed?.has(entry.origin) ||
+          (target && new URL(target.url).origin !== entry.origin)
+        ) {
+          retire(entry, id);
+        }
       }
       return cachedPages;
     } catch (err) {
@@ -495,79 +543,81 @@ export function startCdpInjector({
     onSuperseded();
   };
 
-  const tick = async () => {
-    if (busy || stopped) return;
-    busy = true;
+  const runTick = async () => {
     const activeRepos = [];
-    try {
-      const pages = await listPages();
-      for (const target of pages) {
-        if (stopped) break;
-        try {
-          const entry = sockets.get(target.id) || (await connect(target));
-          const context = entry.contextUniqueId;
-          if (!context) continue;
-          const run = expr => evaluate(entry, context, expr);
-          let state = await run(`globalThis.__agyGitMonitor?.readState(${owner})??null`);
-          if (state === undefined || stopped) continue;
-          if (state === 'superseded') return await supersede();
-          if (state?.owner !== owner || state.hash !== bundle.hash) {
-            const installed = await run(bundle.code);
-            if (installed === 'superseded') return await supersede();
-            if (!installed || stopped) continue;
-            entry.lastPanePayloads.clear();
-            entry.paneRepos.clear();
-            entry.lastVersionJson = '';
-            entry.lastVersionJson = '';
-            state = await run(`globalThis.__agyGitMonitor?.readState(${owner})??null`);
-          }
-          if (state === 'superseded') return await supersede();
-          if (state?.owner !== owner || !Array.isArray(state.panes)) continue;
-          await pushVersionToEntry(entry);
-
-          const activePaneKeys = new Set(state.panes.map(p => p.key));
-          for (const key of entry.lastPanePayloads.keys()) {
-            if (!activePaneKeys.has(key)) entry.lastPanePayloads.delete(key);
-          }
-          for (const key of entry.paneRepos.keys()) {
-            if (!activePaneKeys.has(key)) entry.paneRepos.delete(key);
-          }
-
-          for (const pane of state.panes) {
-            if (stopped || entry.closed || context !== entry.contextUniqueId) break;
-            const repo = await resolvePane({
-              conversationId: pane.conversationId,
-              workspaceUri: pane.workspaceUri,
-              projectId: pane.projectId,
-            });
-            entry.paneRepos.set(pane.key, { repo, conversationId: pane.conversationId });
-            if (!repo?.repoRoot) {
-              const hiddenJson = '{"isGit":false}';
-              if (entry.lastPanePayloads.get(pane.key) !== hiddenJson || !pane.loaded) {
-                await pushStateToPane(entry, pane.key, { isGit: false }, hiddenJson);
-              }
-              continue;
-            }
-            activeRepos.push(repo);
-            const gitSnapshot = await getRepoState(repo.repoRoot, false);
-            if (entry.lastPanePayloads.get(pane.key) !== gitSnapshot.json || !pane.loaded) {
-              await pushStateToPane(entry, pane.key, gitSnapshot.state, gitSnapshot.json);
-            }
-          }
-          lastErr = '';
-        } catch (err) {
-          if (stopped) return;
-          const entry = sockets.get(target.id);
-          if (entry) retire(entry, target.id);
-          logOnce('page ' + target.id + ': ' + err.message);
+    const pages = await listPages();
+    for (const target of pages) {
+      if (stopped) break;
+      try {
+        const entry = sockets.get(target.id) || (await connect(target));
+        const context = entry.contextUniqueId;
+        if (!context) continue;
+        const run = expr => evaluate(entry, context, expr);
+        let state = await run(`globalThis.__agyGitMonitor?.readState(${owner})??null`);
+        if (state === undefined || stopped) continue;
+        if (state === 'superseded') return await supersede();
+        if (state?.owner !== owner || state.hash !== bundle.hash) {
+          const installed = await run(bundle.code);
+          if (installed === 'superseded') return await supersede();
+          if (!installed || stopped) continue;
+          entry.lastPanePayloads.clear();
+          entry.paneRepos.clear();
+          entry.lastVersionJson = '';
+          state = await run(`globalThis.__agyGitMonitor?.readState(${owner})??null`);
         }
+        if (state === 'superseded') return await supersede();
+        if (state?.owner !== owner || !Array.isArray(state.panes)) continue;
+        await pushVersionToEntry(entry);
+
+        const activePaneKeys = new Set(state.panes.map(p => p.key));
+        for (const key of entry.lastPanePayloads.keys()) {
+          if (!activePaneKeys.has(key)) entry.lastPanePayloads.delete(key);
+        }
+        for (const key of entry.paneRepos.keys()) {
+          if (!activePaneKeys.has(key)) entry.paneRepos.delete(key);
+        }
+
+        for (const pane of state.panes) {
+          if (stopped || entry.closed || context !== entry.contextUniqueId) break;
+          const repo = await resolvePane({
+            conversationId: pane.conversationId,
+            workspaceUri: pane.workspaceUri,
+            projectId: pane.projectId,
+          });
+          entry.paneRepos.set(pane.key, { repo, conversationId: pane.conversationId });
+          if (!repo?.repoRoot) {
+            const hiddenJson = '{"isGit":false}';
+            if (entry.lastPanePayloads.get(pane.key) !== hiddenJson || !pane.loaded) {
+              await pushStateToPane(entry, pane.key, { isGit: false }, hiddenJson);
+            }
+            continue;
+          }
+          activeRepos.push(repo);
+          const gitSnapshot = await getRepoState(repo.repoRoot, false);
+          if (entry.lastPanePayloads.get(pane.key) !== gitSnapshot.json || !pane.loaded) {
+            await pushStateToPane(entry, pane.key, gitSnapshot.state, gitSnapshot.json);
+          }
+        }
+        lastErr = '';
+      } catch (err) {
+        if (stopped) return;
+        const entry = sockets.get(target.id);
+        if (entry) retire(entry, target.id);
+        logOnce('page ' + target.id + ': ' + err.message);
       }
-      if (!stopped) {
-        repoWatcher?.sync?.(activeRepos);
-      }
-    } finally {
-      busy = false;
     }
+    if (!stopped) {
+      repoWatcher?.sync?.(activeRepos);
+    }
+  };
+
+  const tick = () => {
+    if (stopped) return Promise.resolve();
+    if (inflightTick) return inflightTick;
+    inflightTick = runTick().finally(() => {
+      inflightTick = null;
+    });
+    return inflightTick;
   };
 
   const notifyRepoChanged = repoRoot => {
